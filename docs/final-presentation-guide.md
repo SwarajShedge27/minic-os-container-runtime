@@ -183,10 +183,10 @@ make demo-postgres
 *Or manual command:*
 ```bash
 sudo ./bin/minic run \
-  --rootfs "$HOME/.cache/minic/rootfs-postgres" \
   --uid 70 --gid 70 \
   --memory 256M --cpu 100 --pids 64 \
   --hostname minic-postgres \
+  "$HOME/.cache/minic/rootfs-postgres" \
   /usr/local/bin/minic-postgres-demo --hold-seconds 120
 ```
 

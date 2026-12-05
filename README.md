@@ -26,22 +26,32 @@ MiniC is a standalone educational runtime, not an enterprise container platform:
 - It operates directly on provided root filesystem directories (`rootfs` for BusyBox, or a prepared Alpine rootfs for PostgreSQL).
 - It omits daemon architectures (`dockerd`, `containerd`), managing execution synchronously in the foreground.
 
-### 4. Which Linux and Go prerequisites are required?
-- **Operating System:** Linux with kernel $\ge 5.4$ or Windows 10/11 running **WSL 2 (Ubuntu)**.
-- **Go Toolchain:** Go 1.24+ (project module uses Go 1.26).
+### 4. Which Linux, Windows/WSL, and Go prerequisites are required?
+- **Operating System:** Linux with kernel $\ge 5.4$ or Windows 10/11 running **WSL 2 (Ubuntu)**. MiniC calls Linux kernel primitives (`clone`, `pivot_root`, `cgroups v2`, `OverlayFS`) directly and **cannot** run in native Windows PowerShell or CMD—all commands must be executed inside WSL 2 Ubuntu or native Linux.
+- **Go Toolchain:** **Go 1.26.0+** (`go.mod` specifies `go 1.26.0`).
+- **System Tools:** `git`, `make`, `sudo`, `tar`, `curl`, and `sha256sum` (`python3` and `netcat`/`iproute2` are used by integration/isolation checks).
 - **Kernel Features:** cgroups v2 unified hierarchy mounted at `/sys/fs/cgroup`, OverlayFS kernel module enabled, and standard loopback networking support.
 
-### 5. How do I build it?
-Use the unprivileged Makefile target:
+### 5. How do I clone and build it from scratch?
+Clone the release-ready branch inside WSL 2 Ubuntu or Linux, fetch Go module dependencies, and build:
 ```bash
+git clone -b feat/phase-6.4-release-readiness https://github.com/SwarajShedge27/minic-os-container-runtime.git
+cd minic-os-container-runtime
+go mod download
 make build
 ```
-This compiles the executable to `bin/minic` without touching the baseline root-level executable.
+This compiles the executable to `bin/minic`.
 
-### 6. How do I launch the simplest BusyBox container?
+### 6. How do I launch and verify the simplest BusyBox container?
+Run an isolated container command:
 ```bash
 sudo ./bin/minic run ./rootfs /bin/echo "Hello from MiniC!"
 ```
+Verify PID, hostname, and loopback isolation in one command:
+```bash
+sudo ./bin/minic run --hostname minic-check ./rootfs /bin/sh -c 'echo "Host=$(hostname) PID=$$"; busybox ps'
+```
+Expected verification: output prints `Host=minic-check PID=1` and `busybox ps` lists only container processes.
 
 ### 7. How do I apply memory, CPU and PID limits?
 ```bash
@@ -53,18 +63,25 @@ sudo ./bin/minic run \
   ./rootfs /bin/sh
 ```
 
-### 8. How do I run PostgreSQL inside MiniC?
-Use the automated convenience target:
+### 8. How do I prepare and run PostgreSQL inside MiniC?
+No `.env` files, API keys, or secrets are required (`--auth=trust` is used strictly inside the isolated loopback-only container for demonstration). The only optional environment variable is:
+- `MINIC_POSTGRES_ROOTFS` *(optional)* — Custom path for the PostgreSQL rootfs (default: `$HOME/.cache/minic/rootfs-postgres`). Must reside on a native Linux filesystem (e.g., `ext4` under `$HOME`), **not** under `/mnt/c`.
+
+1. **Initialize the dedicated Alpine 3.24.4 + PostgreSQL 17.12 rootfs** (once per machine):
+```bash
+sudo ./scripts/prepare_postgres_rootfs.sh
+```
+2. **Run the automated PostgreSQL demo** (initializes an ephemeral cluster, starts PostgreSQL on `127.0.0.1:15432`, creates database `college` + table `students`, queries records, and holds for 120s for host isolation inspection):
 ```bash
 make demo-postgres
 ```
-Or execute manually with explicit parameters:
+Or execute `bin/minic` directly (`<rootfs>` is a positional argument):
 ```bash
 sudo ./bin/minic run \
-  --rootfs "$HOME/.cache/minic/rootfs-postgres" \
   --uid 70 --gid 70 \
   --memory 256M --cpu 100 --pids 64 \
   --hostname minic-postgres \
+  "$HOME/.cache/minic/rootfs-postgres" \
   /usr/local/bin/minic-postgres-demo --hold-seconds 120
 ```
 
